@@ -148,17 +148,33 @@ ${o.zone ? `<div class="row"><span class="label">الحي:</span> ${o.zone}</div
 ${phone ? `<a class="btn btn-call" href="${telLink}">اتصال</a>` : ''}
 ${phone ? `<a class="btn btn-wa" href="${waLink}" target="_blank">واتساب</a>` : ''}
 ${st === 'pending' ? `<button class="btn btn-way" onclick="updateStatus('${o.id}', 'on_the_way')">بديت التوصيل</button>` : ''}
-${st !== 'delivered' ? `<button class="btn btn-done" onclick="updateStatus('${o.id}', 'delivered')">تم التوصيل ✓</button>` : ''}
+${st !== 'delivered' ? `<button class="btn btn-done" onclick="updateStatus('${o.id}', 'delivered', '${o.created_at || ''}')">تم التوصيل ✓</button>` : ''}
 </div>
 </div>
 `;
 }).join('');
 }
 
-async function updateStatus(orderId, newStatus) {
+async function updateStatus(orderId, newStatus, createdAt) {
+let payload = { status: newStatus };
+
+if (newStatus === 'delivered') {
+const defaultMin = createdAt
+? Math.max(1, Math.round((Date.now() - new Date(createdAt).getTime()) / 60000))
+: '';
+const input = prompt('شحال باش وصل (بالدقائق)؟', String(defaultMin));
+if (input === null) return;
+
+const mins = Number(input);
+payload.delivered_at = new Date().toISOString();
+if (!Number.isNaN(mins) && mins >= 0) {
+payload.delivery_duration_min = Math.round(mins);
+}
+}
+
 const { error } = await db
 .from('orders')
-.update({ status: newStatus })
+.update(payload)
 .eq('id', orderId);
 
 if (error) {
