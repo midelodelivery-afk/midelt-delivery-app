@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>موطور ميدلت - لوحة الإدارة و COD</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+* { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+body {
+margin: 0;
+padding: 16px;
+background: #0f172a;
+color: #f8fafc;
+}
+.container { max-width: 1040px; margin: 0 auto; }
+header {
+display: flex;
+justify-content: space-between;
+align-items: center;
+flex-wrap: wrap;
+gap: 10px;
+margin-bottom: 18px;
+}
+h1 { font-size: 22px; margin: 0; color: #38bdf8; }
+.header-actions { display: flex; gap: 8px; }
+button {
+cursor: pointer;
+border: none;
+border-radius: 8px;
+font-weight: 600;
+padding: 8px 14px;
+font-size: 13px;
+}
+.btn-refresh { background: #1e293b; color: #f8fafc; border: 1px solid #334155; }
+.btn-export { background: #0284c7; color: #fff; }
+
+.stats {
+display: grid;
+grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+gap: 12px;
+margin-bottom: 18px;
+}
+.stat-card {
+background: #1e293b;
+border: 1px solid #334155;
+border-radius: 12px;
+padding: 14px;
+}
+.stat-label { font-size: 12px; color: #94a3b8; margin-bottom: 6px; }
+.stat-val { font-size: 22px; font-weight: bold; }
+.val-green { color: #22c55e; }
+.val-blue { color: #38bdf8; }
+.val-amber { color: #f59e0b; }
+
+.controls {
+display: flex;
+flex-wrap: wrap;
+gap: 10px;
+margin-bottom: 14px;
+align-items: center;
+}
+.search-input, .date-input {
+background: #1e293b;
+color: #f8fafc;
+border: 1px solid #334155;
+border-radius: 8px;
+padding: 8px 12px;
+font-size: 13px;
+}
+.search-input { flex: 1; min-width: 180px; }
+.filter-btn {
+background: #1e293b;
+color: #cbd5e1;
+border: 1px solid #334155;
+}
+.filter-btn.active {
+background: #2563eb;
+color: #fff;
+border-color: #2563eb;
+}
+
+.table-wrap {
+background: #1e293b;
+border: 1px solid #334155;
+border-radius: 12px;
+overflow-x: auto;
+}
+table { width: 100%; border-collapse: collapse; min-width: 740px; }
+th, td {
+padding: 12px 10px;
+text-align: right;
+border-bottom: 1px solid #334155;
+font-size: 13px;
+}
+th { color: #94a3b8; font-weight: 600; background: #0f172a55; }
+tr:last-child td { border-bottom: none; }
+.code { font-weight: bold; color: #38bdf8; }
+.amount { font-weight: bold; color: #22c55e; }
+.fee { font-weight: 600; color: #38bdf8; }
+.badge {
+padding: 4px 10px;
+border-radius: 999px;
+font-size: 11px;
+font-weight: bold;
+display: inline-block;
+}
+.status-pending { background: #f59e0b; color: #000; }
+.status-on_the_way { background: #3b82f6; color: #fff; }
+.status-delivered { background: #10b981; color: #fff; }
+select.status-select {
+background: #0f172a;
+color: #f8fafc;
+border: 1px solid #475569;
+border-radius: 6px;
+padding: 4px 6px;
+font-size: 12px;
+}
+.empty { text-align: center; color: #94a3b8; padding: 28px; }
+.error { color: #f87171; background: #450a0a; padding: 10px; border-radius: 8px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="container">
+<header>
+<h1>📊 لوحة الإدارة وتصفية COD</h1>
+<div class="header-actions">
+<button class="btn-export" onclick="exportCSV()">تصدير CSV</button>
+<button class="btn-refresh" onclick="loadOrders()">تحديث ↻</button>
+</div>
+</header>
+
+<div id="errorBox"></div>
+
+<div class="stats">
+<div class="stat-card">
+<div class="stat-label">إجمالي الطلبات (اليوم المختار)</div>
+<div class="stat-val val-blue" id="statCount">0</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">COD المحصّل (تم التوصيل)</div>
+<div class="stat-val val-green" id="statCollected">MAD 0.00</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">فلوس التوصيل (تم التوصيل)</div>
+<div class="stat-val val-blue" id="statDelivery">MAD 0.00</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">COD فـ الانتظار / فـ الطريق</div>
+<div class="stat-val val-amber" id="statPending">MAD 0.00</div>
+</div>
+</div>
+
+<div class="controls">
+<input type="text" id="searchInput" class="search-input" placeholder="قلب برقم الطلب (مثال: MDL-1446)..." oninput="renderOrders()" />
+<input type="date" id="dateFilter" class="date-input" onchange="renderOrders()" />
+<button class="filter-btn active" onclick="setStatusFilter('all', this)">الكل</button>
+<button class="filter-btn" onclick="setStatusFilter('pending', this)">جديد</button>
+<button class="filter-btn" onclick="setStatusFilter('on_the_way', this)">فـ الطريق</button>
+<button class="filter-btn" onclick="setStatusFilter('delivered', this)">تم التوصيل</button>
+</div>
+
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>كود الطلب</th>
+<th>التاريخ والوقت</th>
+<th>المبلغ (COD)</th>
+<th>فلوس التوصيل</th>
+<th>الحالة</th>
+<th>تغيير الحالة</th>
+</tr>
+</thead>
+<tbody id="ordersBody">
+<tr><td colspan="6" class="empty">جاري تحميل الطلبات...</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<script>
+const SUPABASE_URL = 'https://dtprensahkwydhlusoqk.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_UKfvnXL2h8RER1p40Pfl_Q_QMAipVAQ';
+
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let allOrders = [];
+let currentStatus = 'all';
+
+const statusLabels = {
+pending: 'جديد / فـ الانتظار',
+on_the_way: 'فـ الطريق',
+delivered: 'تم التوصيل'
+};
+
+document.getElementById('dateFilter').value = new Date().toISOString().split('T')[0];
+
+function getDeliveryFee(order) {
+const candidates = [
+order.delivery_fee_mad,
+order.delivery_fee,
+order.shipping_fee,
+order.twsiil_mad
+];
+for (const val of candidates) {
+if (val !== null && val !== undefined && val !== '') {
+const num = Number(val);
+if (!Number.isNaN(num)) return num;
+}
+}
+return 0;
+}
+
+async function loadOrders() {
+const errEl = document.getElementById('errorBox');
+errEl.innerHTML = '';
+
+const { data, error } = await db
+.from('orders')
+.select('*')
+.order('created_at', { ascending: false })
+.limit(200);
+
+if (error) {
+errEl.innerHTML = `<div class="error">خطأ في جلب الطلبات: ${error.message}</div>`;
+return;
+}
+
+allOrders = data || [];
+renderOrders();
+}
+
+function setStatusFilter(status, btn) {
+currentStatus = status;
+document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+btn.classList.add('active');
+renderOrders();
+}
+
+function getFilteredOrders() {
+const query = document.getElementById('searchInput').value.trim().toLowerCase();
+const selectedDate = document.getElementById('dateFilter').value;
+
+return allOrders.filter(o => {
+const orderDate = (o.created_at || '').split('T')[0];
+if (selectedDate && orderDate !== selectedDate) return false;
+if (currentStatus !== 'all' && (o.status || 'pending') !== currentStatus) return false;
+if (query) {
+const code = String(o.order_code || o.id || '').toLowerCase();
+if (!code.includes(query)) return false;
+}
+return true;
+});
+}
+
+function renderOrders() {
+const tbody = document.getElementById('ordersBody');
+const selectedDate = document.getElementById('dateFilter').value;
+
+const dayOrders = allOrders.filter(o => {
+const orderDate = (o.created_at || '').split('T')[0];
+return !selectedDate || orderDate === selectedDate;
+});
+
+let collected = 0;
+let deliveryCollected = 0;
+let pending = 0;
+
+dayOrders.forEach(o => {
+const amt = Number(o.total_mad || 0);
+const fee = getDeliveryFee(o);
+if (o.status === 'delivered') {
+collected += amt;
+deliveryCollected += fee;
+} else {
+pending += amt;
+}
+});
+
+document.getElementById('statCount').textContent = dayOrders.length;
+document.getElementById('statCollected').textContent = `MAD ${collected.toFixed(2)}`;
+document.getElementById('statDelivery').textContent = `MAD ${deliveryCollected.toFixed(2)}`;
+document.getElementById('statPending').textContent = `MAD ${pending.toFixed(2)}`;
+
+const filtered = getFilteredOrders();
+if (filtered.length === 0) {
+tbody.innerHTML = '<tr><td colspan="6" class="empty">ما كاين حتى طلب مطابق للفلاتر المختارة.</td></tr>';
+return;
+}
+
+tbody.innerHTML = filtered.map(o => {
+const st = o.status || 'pending';
+const dt = o.created_at ? new Date(o.created_at).toLocaleString('ar-MA') : '-';
+const fee = getDeliveryFee(o);
+return `
+<tr>
+<td class="code">${o.order_code || o.id}</td>
+<td>${dt}</td>
+<td class="amount">MAD ${Number(o.total_mad || 0).toFixed(2)}</td>
+<td class="fee">MAD ${fee.toFixed(2)}</td>
+<td><span class="badge status-${st}">${statusLabels[st] || st}</span></td>
+<td>
+<select class="status-select" onchange="updateStatus('${o.id}', this.value)">
+<option value="pending" ${st === 'pending' ? 'selected' : ''}>جديد</option>
+<option value="on_the_way" ${st === 'on_the_way' ? 'selected' : ''}>فـ الطريق</option>
+<option value="delivered" ${st === 'delivered' ? 'selected' : ''}>تم التوصيل</option>
+</select>
+</td>
+</tr>
+`;
+}).join('');
+}
+
+async function updateStatus(orderId, newStatus) {
+const { error } = await db
+.from('orders')
+.update({ status: newStatus })
+.eq('id', orderId);
+
+if (error) {
+alert('وقع خطأ أثناء التحديث: ' + error.message);
+loadOrders();
+return;
+}
+loadOrders();
+}
+
+function exportCSV() {
+const rows = getFilteredOrders();
+if (!rows.length) {
+alert('ما كاين حتى بيانات للتصدير.');
+return;
+}
+const header = ['Order Code', 'Date', 'Total MAD', 'Delivery Fee MAD', 'Status'];
+const lines = rows.map(o => [
+o.order_code || o.id,
+o.created_at || '',
+Number(o.total_mad || 0).toFixed(2),
+getDeliveryFee(o).toFixed(2),
+o.status || 'pending'
+].join(','));
+const csv = [header.join(','), ...lines].join('\n');
+const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+const url = URL.createObjectURL(blob);
+const a = document.createElement('a');
+a.href = url;
+a.download = `midelt-cod-${document.getElementById('dateFilter').value || 'all'}.csv`;
+a.click();
+URL.revokeObjectURL(url);
+}
+
+loadOrders();
+</script>
+</body>
+</html>
