@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>توصيل ميدلت - طلب جديد</title>
+<style>
+:root {
+--bg: #0f172a;
+--card: #1e293b;
+--text: #f8fafc;
+--muted: #94a3b8;
+--accent: #22c55e;
+--whatsapp: #16a34a;
+--border: #334155;
+}
+* { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+body {
+margin: 0;
+background: var(--bg);
+color: var(--text);
+padding: 20px;
+display: flex;
+justify-content: center;
+}
+.box {
+width: 100%;
+max-width: 480px;
+background: var(--card);
+border: 1px solid var(--border);
+border-radius: 16px;
+padding: 22px;
+}
+h1 { margin: 0 0 6px; font-size: 22px; }
+p.sub { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+label { display: block; margin: 12px 0 6px; font-size: 14px; }
+input, select, textarea {
+width: 100%;
+padding: 12px;
+border-radius: 10px;
+border: 1px solid var(--border);
+background: #0f172a;
+color: var(--text);
+font-size: 15px;
+}
+textarea { min-height: 80px; resize: vertical; }
+.summary {
+margin-top: 16px;
+padding: 14px;
+border-radius: 12px;
+background: #0f172a;
+border: 1px dashed var(--border);
+font-size: 14px;
+line-height: 1.8;
+}
+.row { display: flex; justify-content: space-between; }
+.total { font-weight: 700; color: var(--accent); font-size: 16px; }
+button {
+width: 100%;
+margin-top: 14px;
+padding: 13px;
+border: 0;
+border-radius: 12px;
+font-size: 16px;
+font-weight: 700;
+cursor: pointer;
+}
+#submitBtn { background: var(--accent); color: #052e16; }
+#waBtn { background: var(--whatsapp); color: #fff; display: none; }
+#status { margin-top: 12px; font-size: 14px; min-height: 20px; }
+</style>
+</head>
+<body>
+<div class="box">
+<h1>موطور ميدلت</h1>
+<p class="sub">اطلب دابا — الدفع نقدًا عند الاستلام (COD)</p>
+
+<form id="orderForm">
+<label>الاسم الكامل</label>
+<input type="text" id="fullName" required placeholder="مثال: يوسف أمزيان" />
+
+<label>رقم الهاتف (واتساب)</label>
+<input type="tel" id="phone" required placeholder="06XXXXXXXX" />
+
+<label>الحي / المنطقة في ميدلت</label>
+<select id="zone" required>
+<option value="المركز|10">المركز (10 درهم)</option>
+<option value="حي المسيرة|15">حي المسيرة (15 درهم)</option>
+<option value="أيت موسى|20">أيت موسى (20 درهم)</option>
+<option value="خارج المدينة|25">خارج المدينة (25 درهم)</option>
+</select>
+
+<label>نوع الطلب</label>
+<select id="orderType">
+<option value="طرد / أمانة بين الأحياء">طرد / أمانة بين الأحياء</option>
+<option value="طلب من محل / مطعم">طلب من محل / مطعم</option>
+<option value="صيدلية / دواء">صيدلية / دواء</option>
+</select>
+
+<label>ثمن السلعة التقريبي (MAD) — خلّيها 0 إلا كان توصيل فقط</label>
+<input type="number" id="subtotal" min="0" step="0.5" value="0" />
+
+<label>مكان الاستلام / المعلم القريب</label>
+<input type="text" id="pickupNote" required placeholder="مثال: قدام المحطة أو سمية المحل" />
+
+<label>مكان التسليم بالتفصيل</label>
+<textarea id="dropoffNote" required placeholder="الحي، الزنقة، رقم الدار أو معلم واضح"></textarea>
+
+<div class="summary">
+<div class="row"><span>ثمن السلعة:</span><span id="subView">0.00 MAD</span></div>
+<div class="row"><span>ثمن التوصيل:</span><span id="feeView">10.00 MAD</span></div>
+<div class="row total"><span>المجموع (COD):</span><span id="totalView">10.00 MAD</span></div>
+</div>
+
+<button type="submit" id="submitBtn">تأكيد الطلب</button>
+</form>
+
+<button type="button" id="waBtn">إرسال تفاصيل الطلب على واتساب</button>
+<div id="status"></div>
+</div>
+
+<script type="module">
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+// 1) بدّل هاد الجوج بالمفاتيح ديالك من Supabase
+const SUPABASE_URL = 'https://dtprensahkwydhlusoqk.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_UKfvnXL2h8RER1p40Pfl_Q_QMAipVAQ';
+
+// 2) رقم واتساب الإدارة بصيغة دولية بلا + ولا أصفار فالبداية (مثال المغرب: 2126...)
+const ADMIN_WHATSAPP = '212620284927';
+
+const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const form = document.getElementById('orderForm');
+const zoneEl = document.getElementById('zone');
+const subtotalEl = document.getElementById('subtotal');
+const subView = document.getElementById('subView');
+const feeView = document.getElementById('feeView');
+const totalView = document.getElementById('totalView');
+const statusEl = document.getElementById('status');
+const submitBtn = document.getElementById('submitBtn');
+const waBtn = document.getElementById('waBtn');
+
+let lastWaText = '';
+
+function calcTotals() {
+const fee = Number(zoneEl.value.split('|')[1] || 0);
+const subtotal = Math.max(0, Number(subtotalEl.value || 0));
+const total = subtotal + fee;
+subView.textContent = `${subtotal.toFixed(2)} MAD`;
+feeView.textContent = `${fee.toFixed(2)} MAD`;
+totalView.textContent = `${total.toFixed(2)} MAD`;
+return { fee, subtotal, total };
+}
+
+zoneEl.addEventListener('change', calcTotals);
+subtotalEl.addEventListener('input', calcTotals);
+calcTotals();
+
+function normalizePhone(raw) {
+const digits = raw.replace(/\D/g, '');
+if (digits.startsWith('0') && digits.length === 10) return '212' + digits.slice(1);
+return digits;
+}
+
+form.addEventListener('submit', async (e) => {
+e.preventDefault();
+waBtn.style.display = 'none';
+statusEl.textContent = 'جاري تسجيل الطلب...';
+submitBtn.disabled = true;
+
+try {
+const fullName = document.getElementById('fullName').value.trim();
+const phone = normalizePhone(document.getElementById('phone').value.trim());
+const [zoneName] = zoneEl.value.split('|');
+const orderType = document.getElementById('orderType').value;
+const pickupNote = document.getElementById('pickupNote').value.trim();
+const dropoffNote = document.getElementById('dropoffNote').value.trim();
+const { fee, subtotal, total } = calcTotals();
+
+// البحث على الزبون أو إضافتو فـ users
+let userId;
+const { data: existingUser, error: findErr } = await supabase
+.from('users')
+.select('id')
+.eq('phone', phone)
+.maybeSingle();
+
+if (findErr) throw findErr;
+
+if (existingUser) {
+userId = existingUser.id;
+} else {
+const { data: createdUser, error: userErr } = await supabase
+.from('users')
+.insert({ full_name: fullName, phone, role: 'customer' })
+.select('id')
+.single();
+if (userErr) throw userErr;
+userId = createdUser.id;
+}
+
+const orderCode = 'MDL-' + Math.floor(1000 + Math.random() * 9000);
+const deliveryCode = String(Math.floor(1000 + Math.random() * 9000));
+
+const { error: orderErr } = await supabase
+.from('orders')
+.insert({
+order_code: orderCode,
+customer_id: userId,
+pickup_note: `${orderType} — ${pickupNote}`,
+dropoff_note: `${zoneName} — ${dropoffNote}`,
+status: 'pending',
+payment_method: 'cod',
+subtotal_mad: subtotal,
+delivery_fee_mad: fee,
+total_mad: total,
+delivery_code: deliveryCode
+});
+
+if (orderErr) throw orderErr;
+
+lastWaText =
+`طلب جديد في ميدلت (${orderCode})\n` +
+`الزبون: ${fullName}\n` +
+`الهاتف: ${phone}\n` +
+`النوع: ${orderType}\n` +
+`الاستلام: ${pickupNote}\n` +
+`التسليم: ${zoneName} - ${dropoffNote}\n` +
+`المجموع (COD): ${total.toFixed(2)} MAD\n` +
+`كود التسليم: ${deliveryCode}`;
+
+statusEl.textContent = `تم تسجيل الطلب بنجاح! رقم الطلب: ${orderCode}`;
+waBtn.style.display = 'block';
+form.reset();
+calcTotals();
+} catch (err) {
+console.error(err);
+statusEl.textContent = `وقع خطأ: ${err.message || 'تأكد من مفاتيح Supabase ومن صلاحيات RLS'}`;
+} finally {
+submitBtn.disabled = false;
+}
+});
+
+waBtn.addEventListener('click', () => {
+const url = `https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(lastWaText)}`;
+window.open(url, '_blank', 'noopener,noreferrer');
+});
+</script>
+</body>
+</html>
+
